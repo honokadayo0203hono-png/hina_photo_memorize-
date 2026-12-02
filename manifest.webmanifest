@@ -1,0 +1,9 @@
+{
+  "name": "ひなフォト暗記",
+  "short_name": "フォト暗記",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4fbff",
+  "theme_color": "#dff3ff",
+  "icons": []
+}

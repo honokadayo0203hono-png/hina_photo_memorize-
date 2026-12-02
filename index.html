@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#dff3ff">
+<title>ひなフォト暗記</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{--blue:#8bcff2;--deep:#318fbe;--pale:#eff9ff;--ink:#345365;--line:#d7edf8}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(180deg,#f4fbff,#fff 55%);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN",Meiryo,sans-serif;color:var(--ink);padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom)}
+header{text-align:center;padding:20px 8px 14px}
+h1{font-size:23px;margin:0;color:#388db7;letter-spacing:.04em}
+.sub{font-size:12px;color:#82a9bd;margin-top:6px}
+main{max-width:760px;margin:auto}
+.panel{background:#fff;border:1px solid var(--line);border-radius:20px;padding:14px;margin:12px 0;box-shadow:0 5px 18px #c9e7f333}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,.filelabel{border:0;border-radius:14px;padding:11px 14px;background:#e8f6ff;color:#317fa8;font-weight:700;font-size:14px;cursor:pointer}
+button.primary{background:#78c5ec;color:white}
+button.soft{background:#f4f9fc;color:#64899d}
+button:disabled{opacity:.45}
+.filelabel input{display:none}
+.help{font-size:13px;line-height:1.7;color:#68899a;margin:8px 2px}
+#stage{position:relative;width:100%;margin:12px auto 4px;touch-action:none;user-select:none;display:none;border-radius:12px;overflow:hidden;background:#f4f8fa}
+#photo{display:block;width:100%;height:auto;pointer-events:none}
+#overlay{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.status{font-size:13px;color:#6c91a4;min-height:20px;margin-top:8px}
+.section-title{font-weight:800;color:#4b91b5;margin-bottom:8px}
+input[type=text]{border:1px solid var(--line);border-radius:12px;padding:11px;font-size:14px;min-width:0;flex:1;color:var(--ink)}
+.saved-item{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #edf5f9}
+.saved-item img{width:58px;height:58px;object-fit:cover;border-radius:10px;background:#f3f8fa}
+.saved-item .meta{flex:1;min-width:0}
+.saved-item strong{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.saved-item small{color:#8aa6b4}
+.saved-item button{padding:8px 10px}
+.empty{font-size:13px;color:#8aa6b4;padding:8px 0}
+footer{text-align:center;font-size:11px;color:#9bb4c1;padding:16px 8px 28px}
+@media(min-width:600px){body{padding-left:24px;padding-right:24px}}
+</style>
+</head>
+<body>
+<header><h1>♡ ひなフォト暗記 ♡</h1><div class="sub">写真にマスクして、タップで答え合わせ</div></header>
+<main>
+<section class="panel">
+ <div class="section-title">① 写真を選ぶ</div>
+ <div class="row">
+  <label class="filelabel">📷 写真を読み込む<input id="file" type="file" accept="image/*"></label>
+  <button id="save" class="primary" disabled>保存する</button>
+ </div>
+ <div class="help">教科書・プリント・ノートの写真を選んでね。写真はこの端末のブラウザ内に保存されるよ。</div>
+</section>
+<section class="panel">
+ <div class="section-title">② 隠したい答えを指でなぞる</div>
+ <div class="row">
+  <button id="drawMode" class="primary" disabled>✏️ 隠すモード</button>
+  <button id="tapMode" disabled>👆 答えを見るモード</button>
+  <button id="undo" class="soft" disabled>↶ ひとつ戻す</button>
+  <button id="clear" class="soft" disabled>全部消す</button>
+ </div>
+ <div class="help">「隠すモード」で答えの上を指でなぞると水色で隠れるよ。「答えを見るモード」にして、見たいマスクをタップすると、その部分だけ表示！</div>
+ <div id="stage"><img id="photo" alt="選択した写真"><canvas id="overlay"></canvas></div>
+ <div class="status" id="status">まずは写真を読み込んでね。</div>
+</section>
+<section class="panel">
+ <div class="section-title">③ 保存した写真</div>
+ <div id="savedList" class="empty">まだ保存した写真はありません。</div>
+</section>
+</main>
+<footer>写真やマスクはこのブラウザ内に保存されます。大切な写真は元データも残してね。</footer>
+<script>
+const $=id=>document.getElementById(id);
+const fileInput=$('file'), photo=$('photo'), canvas=$('overlay'), stage=$('stage'), ctx=canvas.getContext('2d');
+let imageData='', naturalW=0,naturalH=0,masks=[],mode='draw',drawing=null,currentId=null;
+const STORE='hinaPhotoMemorize_v1';
+function say(t){$('status').textContent=t}
+function setButtons(on){['save','drawMode','tapMode','undo','clear'].forEach(id=>$(id).disabled=!on)}
+function resizeCanvas(){
+ if(!naturalW)return;
+ const rect=photo.getBoundingClientRect();
+ canvas.width=Math.max(1,Math.round(rect.width*devicePixelRatio));
+ canvas.height=Math.max(1,Math.round(rect.height*devicePixelRatio));
+ canvas.style.width=rect.width+'px';canvas.style.height=rect.height+'px';
+ render();
+}
+function render(){
+ if(!naturalW)return;
+ const rect=photo.getBoundingClientRect(),sx=canvas.width/naturalW,sy=canvas.height/naturalH;
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ masks.forEach(m=>{
+  if(m.revealed)return;
+  ctx.save();ctx.scale(sx,sy);ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.strokeStyle='rgba(128,211,246,.96)';ctx.lineWidth=m.width;
+  ctx.beginPath();m.points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke();
+  if(m.points.length===1){ctx.beginPath();ctx.arc(m.points[0].x,m.points[0].y,m.width/2,0,Math.PI*2);ctx.fillStyle='rgba(128,211,246,.96)';ctx.fill();}
+  ctx.restore();
+ });
+}
+function pointFromEvent(e){
+ const r=photo.getBoundingClientRect();
+ return {x:(e.clientX-r.left)/r.width*naturalW,y:(e.clientY-r.top)/r.height*naturalH};
+}
+function distToSegment(p,a,b){
+ const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;
+ if(!l)return Math.hypot(p.x-a.x,p.y-a.y);
+ let t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/l));
+ return Math.hypot(p.x-(a.x+t*dx),p.y-(a.y+t*dy));
+}
+function hitMask(p){
+ for(let i=masks.length-1;i>=0;i--){
+  const m=masks[i],tol=Math.max(m.width/2+16,28);
+  if(m.points.length===1){if(Math.hypot(p.x-m.points[0].x,p.y-m.points[0].y)<=tol)return i;}
+  else for(let j=1;j<m.points.length;j++)if(distToSegment(p,m.points[j-1],m.points[j])<=tol)return i;
+ }
+ return -1;
+}
+function setMode(next){
+ mode=next;
+ $('drawMode').className=next==='draw'?'primary':'';
+ $('tapMode').className=next==='tap'?'primary':'';
+ say(next==='draw'?'隠すモード：答えの上を指でなぞってね。':'答えを見るモード：見たい水色の部分をタップしてね。');
+}
+$('drawMode').onclick=()=>setMode('draw');$('tapMode').onclick=()=>setMode('tap');
+canvas.addEventListener('pointerdown',e=>{
+ if(!naturalW)return;
+ e.preventDefault();canvas.setPointerCapture(e.pointerId);
+ const p=pointFromEvent(e);
+ if(mode==='tap'){
+  const i=hitMask(p);
+  if(i>=0){masks[i].revealed=!masks[i].revealed;render();say(masks[i].revealed?'選んだ部分の答えを表示したよ！':'選んだ部分を隠したよ！');}
+  else say('水色のマスクの上をタップしてね。');
+ }else{
+  drawing={points:[p],width:Math.max(34,naturalW*.025)};
+  masks.push(drawing);render();
+ }
+});
+canvas.addEventListener('pointermove',e=>{
+ if(!drawing||mode!=='draw')return;
+ e.preventDefault();drawing.points.push(pointFromEvent(e));render();
+});
+function finishDraw(){if(drawing){drawing=null;render();say('隠す部分を追加したよ！「答えを見るモード」でタップしてね。');}}
+canvas.addEventListener('pointerup',finishDraw);canvas.addEventListener('pointercancel',finishDraw);
+$('undo').onclick=()=>{masks.pop();render();say('最後のマスクを取り消したよ。')};
+$('clear').onclick=()=>{if(confirm('この写真のマスクを全部消す？')){masks=[];render();say('マスクを全部消したよ。')}};
+function compressImage(file){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();reader.onerror=reject;reader.onload=()=>{
+   const img=new Image();img.onerror=reject;img.onload=()=>{
+    const scale=Math.min(1,1800/Math.max(img.width,img.height)),w=Math.round(img.width*scale),h=Math.round(img.height*scale);
+    const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);
+    resolve({data:c.toDataURL('image/jpeg',.82),w,h});
+   };img.src=reader.result;
+  };reader.readAsDataURL(file);
+ });
+}
+fileInput.onchange=async()=>{
+ const f=fileInput.files[0];if(!f)return;
+ try{const result=await compressImage(f);imageData=result.data;naturalW=result.w;naturalH=result.h;masks=[];currentId=null;photo.src=imageData;stage.style.display='block';setButtons(true);setMode('draw');photo.onload=()=>{resizeCanvas();};say('写真を読み込んだよ。隠したい答えをなぞってね。');}
+ catch(e){say('写真を読み込めなかったよ。別の画像で試してね。');}
+};
+window.addEventListener('resize',resizeCanvas);
+function getSaved(){try{return JSON.parse(localStorage.getItem(STORE)||'[]')}catch{return []}}
+function putSaved(arr){localStorage.setItem(STORE,JSON.stringify(arr))}
+$('save').onclick=()=>{
+ if(!imageData)return;
+ const list=getSaved(),id=currentId||('p'+Date.now());
+ const old=list.findIndex(x=>x.id===id);
+ const title=prompt('この写真の名前は？',old>=0?list[old].title:'暗記写真')||'暗記写真';
+ const item={id,title,image:imageData,w:naturalW,h:naturalH,masks:masks.map(m=>({...m,revealed:false})),updated:Date.now()};
+ if(old>=0)list[old]=item;else list.unshift(item);
+ try{putSaved(list);currentId=id;renderSaved();say('保存できたよ！');}
+ catch(e){say('保存容量が足りないみたい。写真を小さくするか、保存済み写真を整理してね。');}
+};
+function renderSaved(){
+ const list=getSaved(),root=$('savedList');root.innerHTML='';
+ if(!list.length){root.className='empty';root.textContent='まだ保存した写真はありません。';return;}
+ root.className='';
+ list.forEach(item=>{
+  const row=document.createElement('div');row.className='saved-item';
+  const img=document.createElement('img');img.src=item.image;
+  const meta=document.createElement('div');meta.className='meta';
+  const strong=document.createElement('strong');strong.textContent=item.title;
+  const small=document.createElement('small');small.textContent=(item.masks||[]).length+'か所のマスク';
+  meta.append(strong,small);
+  const open=document.createElement('button');open.textContent='開く';open.onclick=()=>loadSaved(item.id);
+  const del=document.createElement('button');del.textContent='削除';del.className='soft';del.onclick=()=>{if(confirm('この保存データを削除する？')){putSaved(getSaved().filter(x=>x.id!==item.id));renderSaved();}};
+  row.append(img,meta,open,del);root.append(row);
+ });
+}
+function loadSaved(id){
+ const item=getSaved().find(x=>x.id===id);if(!item)return;
+ currentId=id;imageData=item.image;naturalW=item.w;naturalH=item.h;masks=(item.masks||[]).map(m=>({...m,revealed:false}));
+ photo.onload=()=>{stage.style.display='block';setButtons(true);resizeCanvas();setMode('draw');say('保存した写真を開いたよ。');};
+ photo.src=imageData;
+}
+renderSaved();
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script>
+</body>
+</html>
